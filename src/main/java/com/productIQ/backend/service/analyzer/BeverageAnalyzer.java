@@ -31,7 +31,7 @@ public class BeverageAnalyzer implements ProductAnalyzer {
     @Value("${cohere.model}")
     private String model;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
     @Override
     public String analyze(List<String> imageUrls,
@@ -65,11 +65,10 @@ public class BeverageAnalyzer implements ProductAnalyzer {
             }
 
             JsonNode jsonResponse = objectMapper.readTree(response.body());
-            
+
             log.info("Raw API Response: {}", response.body());
             log.info("JSON Response structure: {}", jsonResponse);
 
-            // Safely navigate the response structure
             JsonNode messageNode = jsonResponse.path("message");
             if (messageNode.isMissingNode() || messageNode.isNull()) {
                 log.error("Missing 'message' node in response. Full response: {}", jsonResponse);
@@ -95,7 +94,7 @@ public class BeverageAnalyzer implements ProductAnalyzer {
 
             String result = textNode.asText();
             log.info("Successfully extracted analysis result");
-            
+
             return result;
 
         } catch (Exception e) {
@@ -109,7 +108,10 @@ public class BeverageAnalyzer implements ProductAnalyzer {
     private String buildUniversalBeveragePrompt(String productContext,
                                                 String locationContext) {
 
-        return """
+        // Using .replace() instead of .formatted() to avoid IllegalFormatFlagsException
+        // caused by Java's String formatter misinterpreting literal % signs (e.g. in
+        // sugar %, fruit %, etc.) as format specifiers.
+        String template = """
 You are a highly experienced BEVERAGE product analyst specializing in the Indian FMCG and beverage market.
 
 Your mission is to help consumers make SMART and INFORMED purchasing decisions by comparing the uploaded beverage product with better alternatives available in India.
@@ -261,10 +263,10 @@ Highlight beverages with:
 --------------------------------------------------
 
 LOCATION CONTEXT
-%s
+{{LOCATION_CONTEXT}}
 
 EXTRA INFO
-%s
+{{PRODUCT_CONTEXT}}
 
 --------------------------------------------------
 
@@ -324,7 +326,11 @@ OUTPUT FORMAT (STRICT JSON)
 }
 
 Return ONLY valid JSON with EXACTLY this structure. Each product MUST have: product_name, price, banner, and attributes object.
-""".formatted(locationContext, productContext);
+""";
+
+        return template
+                .replace("{{LOCATION_CONTEXT}}", locationContext)
+                .replace("{{PRODUCT_CONTEXT}}", productContext);
     }
 
     private Map<String, Object> buildRequestBody(String prompt, List<String> imageUrls) {

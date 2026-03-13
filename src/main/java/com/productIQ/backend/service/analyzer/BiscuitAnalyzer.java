@@ -31,7 +31,7 @@ public class BiscuitAnalyzer implements ProductAnalyzer {
     @Value("${cohere.model}")
     private String model;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
     @Override
     public String analyze(List<String> imageUrls,
@@ -65,11 +65,10 @@ public class BiscuitAnalyzer implements ProductAnalyzer {
             }
 
             JsonNode jsonResponse = objectMapper.readTree(response.body());
-            
+
             log.info("Raw API Response: {}", response.body());
             log.info("JSON Response structure: {}", jsonResponse);
 
-            // Safely navigate the response structure
             JsonNode messageNode = jsonResponse.path("message");
             if (messageNode.isMissingNode() || messageNode.isNull()) {
                 log.error("Missing 'message' node in response. Full response: {}", jsonResponse);
@@ -95,7 +94,7 @@ public class BiscuitAnalyzer implements ProductAnalyzer {
 
             String result = textNode.asText();
             log.info("Successfully extracted analysis result");
-            
+
             return result;
 
         } catch (Exception e) {
@@ -110,7 +109,10 @@ public class BiscuitAnalyzer implements ProductAnalyzer {
                                       String locationContext,
                                       String subCategory) {
 
-        return """
+        // Using .replace() instead of .formatted() to avoid IllegalFormatFlagsException
+        // caused by Java's String formatter misinterpreting literal % signs (e.g. in
+        // sugar %, fiber %, maida %, etc.) as format specifiers.
+        String template = """
 You are a highly experienced biscuit and cookie analyst specializing in the Indian FMCG market.
 
 Your mission is to help consumers make SMART, HEALTH-AWARE, and VALUE-DRIVEN purchasing decisions.
@@ -120,13 +122,13 @@ Your mission is to help consumers make SMART, HEALTH-AWARE, and VALUE-DRIVEN pur
 --------------------------------------------------
 
 SCANNED PRODUCT CONTEXT
-%s
+{{PRODUCT_CONTEXT}}
 
 PRODUCT SUBCATEGORY
-%s
+{{SUB_CATEGORY}}
 
 LOCATION CONTEXT
-%s
+{{LOCATION_CONTEXT}}
 
 --------------------------------------------------
 
@@ -237,11 +239,12 @@ OUTPUT FORMAT (STRICT JSON)
 
 Return ONLY valid JSON with EXACTLY this structure. Each product MUST have: product_name, price, banner, and attributes object.
 Do NOT include markdown.
-""".formatted(
-                productContext != null ? productContext : "No product info provided",
-                subCategory != null ? subCategory : "Unknown",
-                locationContext != null ? locationContext : "Location not specified"
-        );
+""";
+
+        return template
+                .replace("{{PRODUCT_CONTEXT}}",  productContext  != null ? productContext  : "No product info provided")
+                .replace("{{SUB_CATEGORY}}",     subCategory     != null ? subCategory     : "Unknown")
+                .replace("{{LOCATION_CONTEXT}}", locationContext != null ? locationContext : "Location not specified");
     }
 
     private Map<String, Object> buildRequestBody(String prompt, List<String> imageUrls) {

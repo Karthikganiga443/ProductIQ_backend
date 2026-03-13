@@ -21,18 +21,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 @Slf4j
 public class DefaultAnalyzer implements ProductAnalyzer {
-    
-	@Value("${cohere.api.key}")
-	private String cohereApiKey;
 
-	@Value("${cohere.api.url}")
-	private String cohereApiUrl;
+    @Value("${cohere.api.key}")
+    private String cohereApiKey;
 
-	@Value("${cohere.model}")
-	private String model;
-	
-    private final ObjectMapper objectMapper = new ObjectMapper();
-    
+    @Value("${cohere.api.url}")
+    private String cohereApiUrl;
+
+    @Value("${cohere.model}")
+    private String model;
+
+    private final ObjectMapper objectMapper;
+
     @Override
     public String analyze(List<String> imageUrls,
                           String productContext,
@@ -40,11 +40,11 @@ public class DefaultAnalyzer implements ProductAnalyzer {
                           String subCategory) {
         try {
             String prompt = buildDefaultPrompt(productContext, locationContext, subCategory);
-            
+
             HttpClient client = HttpClient.newHttpClient();
             Map<String, Object> requestBody = buildRequestBody(prompt, imageUrls);
             String jsonBody = objectMapper.writeValueAsString(requestBody);
-            
+
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(cohereApiUrl))
                     .timeout(Duration.ofSeconds(60))
@@ -52,19 +52,18 @@ public class DefaultAnalyzer implements ProductAnalyzer {
                     .header("Authorization", "Bearer " + cohereApiKey)
                     .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
                     .build();
-            
+
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            
+
             if (response.statusCode() != 200) {
                 throw new RuntimeException("Cohere API failed: " + response.statusCode());
             }
-            
+
             JsonNode jsonResponse = objectMapper.readTree(response.body());
-            
+
             log.info("Raw API Response: {}", response.body());
             log.info("JSON Response structure: {}", jsonResponse);
 
-            // Safely navigate the response structure
             JsonNode messageNode = jsonResponse.path("message");
             if (messageNode.isMissingNode() || messageNode.isNull()) {
                 log.error("Missing 'message' node in response. Full response: {}", jsonResponse);
@@ -90,29 +89,33 @@ public class DefaultAnalyzer implements ProductAnalyzer {
 
             String result = textNode.asText();
             log.info("Successfully extracted analysis result");
-            
+
             return result;
-            
+
         } catch (Exception e) {
-            log.error("Beverage analysis failed", e);
-            throw new RuntimeException("Beverage analysis failed", e);
+            log.error("Default analysis failed", e);
+            throw new RuntimeException("Default analysis failed", e);
         }
     }
-    
+
     private String buildDefaultPrompt(String productContext,
                                       String locationContext,
                                       String subCategory) {
-        return """
+
+        // Using .replace() instead of .formatted() to avoid IllegalFormatFlagsException
+        // caused by Java's String formatter misinterpreting literal % signs (e.g. in
+        // conversion rates like 1 USD = ₹85, nutrition %, etc.) as format specifiers.
+        String template = """
 You are a highly experienced product analyst specializing in the Indian retail and e-commerce market.
 
 PRODUCT SUBCATEGORY
-%s
+{{SUB_CATEGORY}}
 
 PRODUCT CONTEXT
-%s
+{{PRODUCT_CONTEXT}}
 
 LOCATION CONTEXT
-%s
+{{LOCATION_CONTEXT}}
 
 Your primary mission is to help Indian consumers make SMART purchasing decisions by comparing the detected product with better alternatives available in the market.
 
@@ -145,9 +148,9 @@ Convert using:
 1 USD = ₹85
 
 Examples:
-₹1,299  
-₹24,999  
-₹75  
+₹1,299
+₹24,999
+₹75
 
 Every product MUST contain a price.
 
@@ -178,10 +181,10 @@ You MUST select BETWEEN **10 and 20 total products** including:
 
 Competitors must include:
 
-Indian Market Leaders  
-Global Brands  
-Budget Alternatives  
-Premium Alternatives  
+Indian Market Leaders
+Global Brands
+Budget Alternatives
+Premium Alternatives
 
 Always choose **real market products available in India**.
 
@@ -308,9 +311,9 @@ USER SENTIMENT
 
 For each product include real-world style sentiment:
 
-Positive  
-Mixed  
-Negative  
+Positive
+Mixed
+Negative
 
 Use realistic consumer feedback trends.
 
@@ -395,41 +398,42 @@ FINAL REMINDER
 • NO '$' allowed
 • Output ONLY valid JSON
 
-""".formatted(
-            subCategory != null ? subCategory : "Unknown",
-            productContext != null ? productContext : "No product info provided",
-            locationContext != null ? locationContext : "Location not specified"
-        );
+""";
+
+        return template
+                .replace("{{SUB_CATEGORY}}",     subCategory     != null ? subCategory     : "Unknown")
+                .replace("{{PRODUCT_CONTEXT}}",  productContext  != null ? productContext  : "No product info provided")
+                .replace("{{LOCATION_CONTEXT}}", locationContext != null ? locationContext : "Location not specified");
     }
-    
+
     private Map<String, Object> buildRequestBody(String prompt, List<String> imageUrls) {
         return Map.of(
-            "model", model,
-            "stream", false,
-            "messages", List.of(
-                Map.of(
-                    "role", "system",
-                    "content", "You are a analyst for India. Every price must be in Indian Rupees (₹). Forbidden to use $ symbol."
-                ),
-                Map.of(
-                    "role", "user",
-                    "content", buildContent(prompt, imageUrls)
+                "model", model,
+                "stream", false,
+                "messages", List.of(
+                        Map.of(
+                                "role", "system",
+                                "content", "You are a analyst for India. Every price must be in Indian Rupees (₹). Forbidden to use $ symbol."
+                        ),
+                        Map.of(
+                                "role", "user",
+                                "content", buildContent(prompt, imageUrls)
+                        )
                 )
-            )
         );
     }
-    
+
     private List<Map<String, Object>> buildContent(String prompt, List<String> imageUrls) {
         var contentList = new java.util.ArrayList<Map<String, Object>>();
         contentList.add(Map.of("type", "text", "text", prompt));
-        
+
         for (String imageUrl : imageUrls) {
             contentList.add(Map.of(
-                "type", "image_url",
-                "image_url", Map.of("url", imageUrl, "detail", "auto")
+                    "type", "image_url",
+                    "image_url", Map.of("url", imageUrl, "detail", "auto")
             ));
         }
-        
+
         return contentList;
     }
 }

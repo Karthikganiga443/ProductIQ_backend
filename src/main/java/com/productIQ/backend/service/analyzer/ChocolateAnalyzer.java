@@ -64,11 +64,10 @@ public class ChocolateAnalyzer implements ProductAnalyzer {
             }
 
             JsonNode jsonResponse = objectMapper.readTree(response.body());
-            
+
             log.info("Raw API Response: {}", response.body());
             log.info("JSON Response structure: {}", jsonResponse);
 
-            // Safely navigate the response structure
             JsonNode messageNode = jsonResponse.path("message");
             if (messageNode.isMissingNode() || messageNode.isNull()) {
                 log.error("Missing 'message' node in response. Full response: {}", jsonResponse);
@@ -94,7 +93,7 @@ public class ChocolateAnalyzer implements ProductAnalyzer {
 
             String result = textNode.asText();
             log.info("Successfully extracted analysis result");
-            
+
             return result;
 
         } catch (Exception e) {
@@ -107,7 +106,10 @@ public class ChocolateAnalyzer implements ProductAnalyzer {
     private String buildUniversalChocolatePrompt(String productContext,
                                                   String locationContext) {
 
-        return """
+        // Using .replace() instead of .formatted() to avoid IllegalFormatFlagsException
+        // caused by Java's String formatter misinterpreting literal % signs (e.g. 70%, 90%+)
+        // as format specifiers.
+        String template = """
 You are a highly experienced CHOCOLATE product analyst specializing in the Indian FMCG and chocolate market.
 
 Your mission is to help consumers make SMART and INFORMED purchasing decisions by comparing the uploaded chocolate product with better alternatives available in India.
@@ -264,10 +266,10 @@ Highlight chocolates with:
 --------------------------------------------------
 
 LOCATION CONTEXT
-%s
+{{LOCATION_CONTEXT}}
 
 EXTRA INFO
-%s
+{{PRODUCT_CONTEXT}}
 
 --------------------------------------------------
 
@@ -327,7 +329,11 @@ OUTPUT FORMAT (STRICT JSON)
 }
 
 Return ONLY valid JSON with EXACTLY this structure. Each product MUST have: product_name, price, banner, and attributes object.
-""".formatted(locationContext, productContext);
+""";
+
+        return template
+                .replace("{{LOCATION_CONTEXT}}", locationContext)
+                .replace("{{PRODUCT_CONTEXT}}", productContext);
     }
 
     // ---------------------------------------------------
@@ -374,6 +380,4 @@ Return ONLY valid JSON with EXACTLY this structure. Each product MUST have: prod
 
         return contentList;
     }
-
-	
 }

@@ -44,9 +44,9 @@ public class CohereService {
             throw new IllegalStateException("COHERE_API_KEY not set");
         }
 
-        log.info("=== STEP 1: Detecting Product Category ===");
-
-        // STEP 1: Detect category + subCategory (pass user-provided product details)
+        log.info(" STEP 1: Detecting Product Category");
+        
+        
         ProductDetectionResult detection = productDetectionService.detectProductCategory(
                 imageUrls,
                 productName,
